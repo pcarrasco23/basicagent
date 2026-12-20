@@ -1,0 +1,15 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  chroma:
+    image: chromadb/chroma:1.5.9   # keep in step with chromadb in backend/pyproject.toml
+    ports:
+      - "8001:8000"                # 8000 is taken by the FastAPI app
+    volumes:
+      - chroma-data:/data
+
+volumes:
+  chroma-data:

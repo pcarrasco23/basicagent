@@ -1,0 +1,17 @@
+[project]
+name = "backend"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.0",
+    "celery>=5.3",
+    "chromadb==1.5.9",
+    "fastapi>=0.110",
+    "python-dotenv>=1.0",
+    "redis>=5.0",
+    "uvicorn[standard]>=0.29",
+]
+
+[tool.uv]
+# chromadb 1.5.9 calls Tokenizer.enable_truncation(), which tokenizers 1.0 removed.
+constraint-dependencies = ["tokenizers<1"]

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Knowledge base agent</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+      textarea, input { width: 100%; padding: 0.5rem; box-sizing: border-box; font: inherit; }
+      button { margin-top: 0.5rem; padding: 0.5rem 1.25rem; font: inherit; }
+      section { margin-bottom: 2rem; }
+      #activity { color: #555; font-size: 0.9rem; padding-left: 1.25rem; }
+      #activity .tool { color: #0b5cad; }
+      #activity .error { color: #b00020; }
+      #answer { white-space: pre-wrap; background: #f6f6f6; padding: 1rem; border-radius: 6px; min-height: 1.5rem; }
+      #meta { color: #777; font-size: 0.8rem; }
+      #sources { font-size: 0.9rem; }
+      details { margin-top: 2rem; }
+    </style>
+  </head>
+  <body>
+    <h1>Knowledge base agent</h1>
+
+    <section>
+      <form id="ask-form">
+        <label for="question">Ask a question</label>
+        <textarea id="question" rows="3" required>What's the refund policy for opened bags, and which roast is best for espresso?</textarea>
+        <button id="ask-btn" type="submit">Ask</button>
+      </form>
+    </section>
+
+    <section>
+      <h3>Agent activity</h3>
+      <ol id="activity"></ol>
+      <h3>Answer</h3>
+      <div id="answer"></div>
+      <p id="meta"></p>
+      <h3>Sources</h3>
+      <ul id="sources"></ul>
+    </section>
+
+    <details>
+      <summary>Add a document to the knowledge base</summary>
+      <form id="doc-form">
+        <label for="doc-source">Name</label>
+        <input id="doc-source" placeholder="e.g. faq.md" required />
+        <label for="doc-text">Text</label>
+        <textarea id="doc-text" rows="8" required></textarea>
+        <button id="doc-btn" type="submit">Add document</button>
+      </form>
+      <p id="doc-status"></p>
+    </details>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -6,6 +6,7 @@ Serves Streamable HTTP at http://127.0.0.1:8002/mcp (see config.py to change).
 from typing import Annotated
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
 from . import config, vectorstore
@@ -55,5 +56,21 @@ def add_document(
     return DocumentAdded(source=source, chunks=vectorstore.add_document(text, source))
 
 
+def _transport_security() -> TransportSecuritySettings:
+    """Accept localhost plus KB_ALLOWED_HOSTS. Set explicitly because the SDK only turns
+    this protection on by itself when bound to localhost, and Docker binds to 0.0.0.0."""
+    local = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=local + config.KB_ALLOWED_HOSTS,
+        allowed_origins=[f"http://{h}" for h in local + config.KB_ALLOWED_HOSTS],
+    )
+
+
 if __name__ == "__main__":
-    mcp.run("streamable-http", host=config.KB_HOST, port=config.KB_PORT)
+    mcp.run(
+        "streamable-http",
+        host=config.KB_HOST,
+        port=config.KB_PORT,
+        transport_security=_transport_security(),
+    )

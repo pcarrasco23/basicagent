@@ -1,0 +1,11 @@
+# Vite dev server (with hot reload when run via `docker compose up --watch`).
+FROM node:22-slim
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+
+EXPOSE 5173
+CMD ["npx", "vite", "--host", "0.0.0.0"]

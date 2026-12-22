@@ -20,47 +20,56 @@ Browser ──POST /jobs──▶ FastAPI ──queue──▶ Celery worker ─
 The MCP server is the only process that talks to ChromaDB. It owns chunking, embeddings and
 search, so the API and workers don't load the embedding model.
 
-## Run it
+## Run it (Docker)
 
-You need [uv](https://docs.astral.sh/uv/), Docker and Node. Each step after 1 runs in its own
-terminal.
+You need Docker. Put your API key in `backend/.env` first:
 
 ```bash
-# 0. Config
-cd backend && cp .env.example .env    # then put your ANTHROPIC_API_KEY in .env
-
-# 1. Redis + Chroma server (repo root)
-docker compose up
-
-# 2. Load the sample documents (in kb_server/; first run downloads a ~80 MB embedding model)
-uv run python -m kb_server.ingest ../sample_docs
-
-# 3. Knowledge-base MCP server (in kb_server/) → http://127.0.0.1:8002/mcp
-uv run python -m kb_server.server
-
-# 4. Celery worker (in backend/)
-uv run celery -A app.tasks worker --loglevel=info    # Windows: add --pool=solo
-
-# 5. API server (in backend/)
-uv run uvicorn app.main:app --reload --port 8000
-
-# 6. Frontend (in frontend/)
-npm install && npm run dev                           # open http://localhost:5173
+cp backend/.env.example backend/.env    # then set ANTHROPIC_API_KEY
+docker compose up --build               # open http://localhost:5173
 ```
 
-`uv run` creates each project's `.venv` and installs what's in its `uv.lock` on first use.
+That starts Redis, Chroma, the MCP server (`kb-server`), the Celery `worker`, the `api` and
+the `frontend`. Add `--watch` (`docker compose up --build --watch`) to have code changes
+applied as you save: Python services restart, the frontend hot-reloads, and a changed
+`uv.lock` or `package-lock.json` rebuilds that image.
+
+**Load documents** (the MCP server's container sees `sample_docs/` and `MedQuAD/` under `/data`;
+the first run downloads a ~80 MB embedding model, kept in a volume):
+
+```bash
+docker compose exec kb-server python -m kb_server.ingest /data/sample_docs
+docker compose exec kb-server python -m kb_server.ingest --reset /data/MedQuAD
+```
+
+The documents live in the `chroma-data` volume, so they survive restarts. `docker compose
+down -v` deletes them.
 
 Try: *"What's the refund policy for opened bags, and which roast is best for espresso?"*
-You can add your own documents from the page, with `POST /documents`, or with
-`kb_server.ingest`.
+You can also add documents from the page or with `POST /documents`.
 
-To replace the sample docs with the [MedQuAD](https://github.com/abachaa/MedQuAD) medical Q&A set
-(cloned into `MedQuAD/`), run `uv run python -m kb_server.ingest --reset ../MedQuAD` from
-`kb_server/`. It takes about 10 minutes. The ADAM, Drugs and Herbs collections have no answers
+[MedQuAD](https://github.com/abachaa/MedQuAD) is a medical Q&A set (clone it into `MedQuAD/`).
+Loading it takes about 10 minutes. The ADAM, Drugs and Herbs collections have no answers
 (removed for copyright), so they're skipped.
 
-**After `--reset`, restart the MCP server.** Reset deletes the Chroma collection and creates a
-new one, and a running server still holds the old one ("Collection … does not exist").
+**After `--reset`, restart the MCP server** (`docker compose restart kb-server`). Reset
+deletes the Chroma collection and creates a new one, and a running server still holds the old
+one ("Collection … does not exist").
+
+### Without Docker for the app
+
+Run only Redis and Chroma in Docker (`docker compose up redis chroma`), then each of these in
+its own terminal ([uv](https://docs.astral.sh/uv/) installs each project's dependencies on
+first use):
+
+```bash
+cd kb_server && uv run python -m kb_server.server                   # MCP server, :8002
+cd backend && uv run celery -A app.tasks worker --loglevel=info     # Windows: add --pool=solo
+cd backend && uv run uvicorn app.main:app --reload --port 8000      # API
+cd frontend && npm install && npm run dev                           # http://localhost:5173
+```
+
+Load documents from `kb_server/` with `uv run python -m kb_server.ingest ../sample_docs`.
 
 ## Use the knowledge base from other MCP clients
 
@@ -105,7 +114,7 @@ claude mcp add --transport http knowledge-base http://127.0.0.1:8002/mcp
   provider) and re-ingest.
 - **Chroma server vs. local folder:** the MCP server uses the docker-compose Chroma server
   (`localhost:8001`) by default. Set `CHROMA_HOST=` (empty) in `kb_server/.env` to store data
-  in `kb_server/chroma_data` instead. See `kb_server/.env.example`.
+  in `kb_server/chroma_data` instead (when running without Docker). See `kb_server/.env.example`.
 - **Dependencies:** `backend/` and `kb_server/` are separate uv projects, each with its own
   `pyproject.toml` and `uv.lock`. Add a dependency with `uv add <package>` in the right folder
   and commit both files. `uv run` keeps `.venv` in sync, so there's no need to activate it.

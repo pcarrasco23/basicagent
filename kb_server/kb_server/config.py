@@ -8,6 +8,9 @@ load_dotenv()
 # Where this MCP server listens: http://KB_HOST:KB_PORT/mcp
 KB_HOST = os.getenv("KB_HOST", "127.0.0.1")
 KB_PORT = int(os.getenv("KB_PORT", "8002"))
+# Extra Host headers to accept besides localhost, e.g. "kb-server:*" inside Docker.
+# (Guards against DNS-rebinding attacks from web pages; comma-separated.)
+KB_ALLOWED_HOSTS = [h.strip() for h in os.getenv("KB_ALLOWED_HOSTS", "").split(",") if h.strip()]
 
 # Chroma: the docker-compose server by default. Set CHROMA_HOST= (empty) to use a local folder.
 CHROMA_HOST = os.getenv("CHROMA_HOST", "localhost")

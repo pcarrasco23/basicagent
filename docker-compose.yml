@@ -1,3 +1,6 @@
+# Everything: docker compose up --build        (add --watch to apply code changes as you save)
+# Open http://localhost:5173
+
 services:
   redis:
     image: redis:7-alpine
@@ -11,5 +14,72 @@ services:
     volumes:
       - chroma-data:/data
 
+  # Knowledge-base MCP server: the only service that talks to Chroma.
+  kb-server:
+    build: ./kb_server
+    environment:
+      KB_HOST: 0.0.0.0
+      KB_ALLOWED_HOSTS: "kb-server:*"
+      CHROMA_HOST: chroma
+      CHROMA_PORT: "8000"
+    ports:
+      - "8002:8002"                # so MCP clients on your machine (e.g. Claude Code) can use it
+    volumes:
+      - model-cache:/home/app/.cache/chroma   # embedding model, downloaded once
+      - ./sample_docs:/data/sample_docs:ro    # for ingest: see README
+      - ./MedQuAD:/data/MedQuAD:ro
+    depends_on:
+      - chroma
+    develop:
+      watch:
+        - { action: sync+restart, path: ./kb_server/kb_server, target: /app/kb_server }
+        - { action: rebuild, path: ./kb_server/uv.lock }
+
+  worker:
+    build: ./backend
+    command: celery -A app.tasks worker --loglevel=info
+    env_file: ./backend/.env       # ANTHROPIC_API_KEY, model settings
+    environment:                   # these override the .env values (which point at localhost)
+      REDIS_URL: redis://redis:6379/0
+      KB_MCP_URL: http://kb-server:8002/mcp
+    depends_on:
+      - redis
+      - kb-server
+    develop:
+      watch:
+        - { action: sync+restart, path: ./backend/app, target: /app/app }
+        - { action: rebuild, path: ./backend/uv.lock }
+
+  api:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      KB_MCP_URL: http://kb-server:8002/mcp
+    ports:
+      - "8000:8000"
+    depends_on:
+      - redis
+      - kb-server
+    develop:
+      watch:
+        - { action: sync+restart, path: ./backend/app, target: /app/app }
+        - { action: rebuild, path: ./backend/uv.lock }
+
+  frontend:
+    build: ./frontend
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "5173:5173"
+    depends_on:
+      - api
+    develop:
+      watch:
+        - { action: sync, path: ./frontend/src, target: /app/src }   # Vite hot-reloads
+        - { action: sync, path: ./frontend/index.html, target: /app/index.html }
+        - { action: rebuild, path: ./frontend/package-lock.json }
+
 volumes:
   chroma-data:
+  model-cache:

@@ -8,10 +8,10 @@ import json
 
 import redis.asyncio as aioredis
 from celery.result import AsyncResult
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
-from . import config, vectorstore
+from . import config, kb_client
 from .events import stream_key
 from .tasks import agent_job, celery_app
 
@@ -51,9 +51,16 @@ def create_job(req: AskRequest) -> JobCreated:
 
 
 @app.post("/documents", response_model=DocumentAdded, status_code=201)
-def add_document(doc: DocumentIn) -> DocumentAdded:
-    # Sync endpoint: FastAPI runs it in a thread pool, so embedding doesn't block the loop.
-    return DocumentAdded(source=doc.source, chunks=vectorstore.add_document(doc.text, doc.source))
+async def add_document(doc: DocumentIn) -> DocumentAdded:
+    # The knowledge-base MCP server chunks, embeds and stores the document.
+    try:
+        async with kb_client.connect() as kb:
+            result = await kb.call_tool("add_document", {"text": doc.text, "source": doc.source})
+    except kb_client.KnowledgeBaseUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    if result.is_error:
+        raise HTTPException(502, " ".join(getattr(b, "text", "") for b in result.content).strip())
+    return DocumentAdded(**result.structured_content)
 
 
 @app.websocket("/ws/jobs/{task_id}")

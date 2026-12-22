@@ -12,10 +12,7 @@ ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")
 MAX_TOKENS = int(os.getenv("MAX_TOKENS", "2048"))
 MAX_AGENT_TURNS = int(os.getenv("MAX_AGENT_TURNS", "6"))
 
-# Chroma: set CHROMA_HOST to use the Chroma server; leave it empty for a local folder
-CHROMA_HOST = os.getenv("CHROMA_HOST", "")
-CHROMA_PORT = int(os.getenv("CHROMA_PORT", "8001"))
-CHROMA_PATH = os.getenv("CHROMA_PATH", "./chroma_data")
-CHROMA_COLLECTION = os.getenv("CHROMA_COLLECTION", "knowledge_base")
+# The knowledge-base MCP server (kb_server/), which owns ChromaDB
+KB_MCP_URL = os.getenv("KB_MCP_URL", "http://127.0.0.1:8002/mcp")
 
 EVENT_TTL_S = 3600  # how long a job's event stream is kept in Redis

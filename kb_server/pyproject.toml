@@ -1,0 +1,13 @@
+[project]
+name = "kb-server"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "chromadb==1.5.9",
+    "mcp>=2.4",
+    "python-dotenv>=1.0",
+]
+
+[tool.uv]
+# chromadb 1.5.9 calls Tokenizer.enable_truncation(), which tokenizers 1.0 removed.
+constraint-dependencies = ["tokenizers<1"]

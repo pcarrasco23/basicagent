@@ -1,6 +1,6 @@
 """Load .md / .txt files and MedQuAD-style .xml files into the knowledge base.
 
-Usage: python -m app.ingest [--reset] <file-or-folder> [...]
+Usage: python -m kb_server.ingest [--reset] <file-or-folder> [...]
 
 --reset empties the knowledge base first. Each document is stored under its path
 relative to the folder given, so files with the same name in different
@@ -75,5 +75,5 @@ if __name__ == "__main__":
     reset = "--reset" in args
     paths = [a for a in args if a != "--reset"]
     if not paths:
-        sys.exit("Usage: python -m app.ingest [--reset] <file-or-folder> [...]")
+        sys.exit("Usage: python -m kb_server.ingest [--reset] <file-or-folder> [...]")
     main(paths, reset=reset)

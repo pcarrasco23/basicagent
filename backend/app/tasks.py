@@ -9,8 +9,10 @@ celery_app = Celery("worker", broker=config.REDIS_URL, backend=config.REDIS_URL)
 celery_app.conf.update(
     task_track_started=True,
     result_expires=3600,
-    task_soft_time_limit=300,  # an agent run should never take more than 5 minutes
-    task_time_limit=330,
+    # Agent jobs are long and mostly wait on Claude: take one job at a time per worker
+    # thread, so a queued job never waits behind a busy thread while another is idle.
+    # (The run's time limit is enforced in agent.py: the thread pool ignores Celery's.)
+    worker_prefetch_multiplier=1,
 )
 
 

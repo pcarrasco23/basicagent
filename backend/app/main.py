@@ -16,7 +16,7 @@ from .events import stream_key
 from .tasks import agent_job, celery_app
 
 BLOCK_MS = 5000      # how long each Redis read waits for new events
-MAX_IDLE_S = 330     # give up if no events arrive for this long
+MAX_IDLE_S = config.AGENT_TIMEOUT_S + 30  # give up if no events arrive for this long
 
 app = FastAPI(title="Agent job server")
 # The socket timeout must outlast BLOCK_MS: redis-py 8 defaults it to 5 s, which would

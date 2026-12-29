@@ -64,7 +64,7 @@ first use):
 
 ```bash
 cd kb_server && uv run python -m kb_server.server                   # MCP server, :8002
-cd backend && uv run celery -A app.tasks worker --loglevel=info     # Windows: add --pool=solo
+cd backend && uv run celery -A app.tasks worker --loglevel=info --pool threads --concurrency 20
 cd backend && uv run uvicorn app.main:app --reload --port 8000      # API
 cd frontend && npm install && npm run dev                           # http://localhost:5173
 ```

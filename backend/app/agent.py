@@ -53,8 +53,30 @@ async def _run_tool(kb: Client, name: str, args: dict, sources: dict[str, dict],
     return "\n\n".join(f"[{h['source']}] (chunk {h['chunk']})\n{h['text']}" for h in hits)
 
 
+async def _run_tool_call(kb: Client, block: Any, sources: dict[str, dict], emit: Emit) -> dict:
+    """Run one tool_use block and return its tool_result for Claude."""
+    emit({"type": "tool_call", "tool": block.name, "input": block.input})
+    try:
+        content = await _run_tool(kb, block.name, block.input, sources, emit)
+        is_error = False
+    except Exception as exc:  # report tool errors to Claude rather than crashing
+        content, is_error = f"Tool error: {exc}", True
+    return {"type": "tool_result", "tool_use_id": block.id, "content": content, "is_error": is_error}
+
+
 async def run_agent_async(
     question: str, emit: Emit, client: anthropic.AsyncAnthropic | None = None
+) -> dict[str, Any]:
+    """Run the agent, giving up after AGENT_TIMEOUT_S."""
+    try:
+        async with asyncio.timeout(config.AGENT_TIMEOUT_S):
+            return await _agent_loop(question, emit, client)
+    except TimeoutError:
+        raise TimeoutError(f"The agent run took longer than {config.AGENT_TIMEOUT_S} s") from None
+
+
+async def _agent_loop(
+    question: str, emit: Emit, client: anthropic.AsyncAnthropic | None
 ) -> dict[str, Any]:
     """Run the agent loop until Claude answers without calling a tool."""
     client = client or anthropic.AsyncAnthropic()
@@ -92,22 +114,12 @@ async def run_agent_async(
                     "model": config.ANTHROPIC_MODEL,
                 }
 
-            # Claude asked for tools: run each one on the MCP server and send the results back.
+            # Claude asked for tools: run them on the MCP server at the same time (one MCP
+            # session handles concurrent calls) and send the results back, in order.
             messages.append({"role": "assistant", "content": response.content})
-            tool_results = []
-            for block in response.content:
-                if block.type != "tool_use":
-                    continue
-                emit({"type": "tool_call", "tool": block.name, "input": block.input})
-                try:
-                    content = await _run_tool(kb, block.name, block.input, sources, emit)
-                    is_error = False
-                except Exception as exc:  # report tool errors to Claude rather than crashing
-                    content, is_error = f"Tool error: {exc}", True
-                tool_results.append(
-                    {"type": "tool_result", "tool_use_id": block.id, "content": content, "is_error": is_error}
-                )
-            messages.append({"role": "user", "content": tool_results})
+            calls = [b for b in response.content if b.type == "tool_use"]
+            tool_results = await asyncio.gather(*(_run_tool_call(kb, b, sources, emit) for b in calls))
+            messages.append({"role": "user", "content": list(tool_results)})
 
     raise RuntimeError("Agent stopped without an answer")  # unreachable in practice
 

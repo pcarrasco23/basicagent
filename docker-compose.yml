@@ -37,7 +37,8 @@ services:
 
   worker:
     build: ./backend
-    command: celery -A app.tasks worker --loglevel=info
+    # Threads suit agent jobs, which mostly wait on Claude. WORKER_CONCURRENCY = jobs at once.
+    command: celery -A app.tasks worker --loglevel=info --pool threads --concurrency ${WORKER_CONCURRENCY:-20}
     env_file: ./backend/.env       # ANTHROPIC_API_KEY, model settings
     environment:                   # these override the .env values (which point at localhost)
       REDIS_URL: redis://redis:6379/0

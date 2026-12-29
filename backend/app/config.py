@@ -11,6 +11,7 @@ REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")
 MAX_TOKENS = int(os.getenv("MAX_TOKENS", "2048"))
 MAX_AGENT_TURNS = int(os.getenv("MAX_AGENT_TURNS", "6"))
+AGENT_TIMEOUT_S = int(os.getenv("AGENT_TIMEOUT_S", "300"))  # a whole agent run, all turns
 
 # The knowledge-base MCP server (kb_server/), which owns ChromaDB
 KB_MCP_URL = os.getenv("KB_MCP_URL", "http://127.0.0.1:8002/mcp")

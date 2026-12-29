@@ -26,9 +26,15 @@ redis_client = aioredis.from_url(
 )
 
 
+class ChatTurn(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    answer: str = Field(min_length=1, max_length=100_000)
+
+
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     provider: config.Provider = "anthropic"
+    history: list[ChatTurn] = Field(default=[], max_length=50)  # earlier in this chat, oldest first
 
 
 class JobCreated(BaseModel):
@@ -47,7 +53,7 @@ class DocumentAdded(BaseModel):
 
 @app.post("/jobs", response_model=JobCreated, status_code=202)
 def create_job(req: AskRequest) -> JobCreated:
-    task = agent_job.delay(req.question, req.provider)
+    task = agent_job.delay(req.question, req.provider, [t.model_dump() for t in req.history])
     return JobCreated(task_id=task.id)
 
 

@@ -18,6 +18,8 @@ Emit = Callable[[dict], None]
 
 SYSTEM_PROMPT = """You are a helpful research assistant with access to a knowledge base.
 Use the search_knowledge_base tool to find relevant information before answering.
+Search for every new question, including follow-ups: turn a follow-up like "how is it treated?"
+into a full search query. Your earlier answers are not a source, and neither is your own knowledge.
 You may search several times with different queries if the first results are not enough.
 Base your answer on what you find, and cite sources in square brackets, e.g. [handbook.md].
 If the knowledge base does not contain the answer, say so plainly instead of guessing."""
@@ -79,12 +81,15 @@ def _connect_model(provider: config.Provider) -> tuple[anthropic.AsyncAnthropic,
 
 
 async def run_agent_async(
-    question: str, emit: Emit, provider: config.Provider = "anthropic"
+    question: str,
+    emit: Emit,
+    provider: config.Provider = "anthropic",
+    history: list[dict] | None = None,
 ) -> dict[str, Any]:
     """Run the agent, giving up after AGENT_TIMEOUT_S."""
     try:
         async with asyncio.timeout(config.AGENT_TIMEOUT_S):
-            return await _agent_loop(question, emit, provider)
+            return await _agent_loop(question, emit, provider, history or [])
     except TimeoutError:
         raise TimeoutError(f"The agent run took longer than {config.AGENT_TIMEOUT_S} s") from None
     except Exception as exc:
@@ -101,10 +106,27 @@ async def run_agent_async(
         raise cause
 
 
-async def _agent_loop(question: str, emit: Emit, provider: config.Provider) -> dict[str, Any]:
+def _past_messages(history: list[dict]) -> list[dict]:
+    """Earlier questions and answers as messages: the newest that fit in HISTORY_MAX_CHARS."""
+    messages: list[dict] = []
+    room = config.HISTORY_MAX_CHARS
+    for past in reversed(history):
+        room -= len(past["question"]) + len(past["answer"])
+        if room < 0:
+            break
+        messages[:0] = [
+            {"role": "user", "content": past["question"]},
+            {"role": "assistant", "content": past["answer"]},
+        ]
+    return messages
+
+
+async def _agent_loop(
+    question: str, emit: Emit, provider: config.Provider, history: list[dict]
+) -> dict[str, Any]:
     """Run the agent loop until the model answers without calling a tool."""
     client, model = _connect_model(provider)
-    messages: list[dict] = [{"role": "user", "content": question}]
+    messages = [*_past_messages(history), {"role": "user", "content": question}]
     sources: dict[str, dict] = {}
     usage = {"input_tokens": 0, "output_tokens": 0}
 
@@ -115,13 +137,20 @@ async def _agent_loop(question: str, emit: Emit, provider: config.Provider) -> d
             last_turn = turn == config.MAX_AGENT_TURNS
             emit({"type": "step", "message": "Thinking…" if turn == 0 else "Reviewing results…"})
 
+            if last_turn:  # force a final answer instead of more searching
+                tool_choice = {"type": "none"}
+            elif turn == 0 and provider == "vllm":
+                # Left to choose, Qwen often answers follow-ups from memory, with made-up citations.
+                tool_choice = {"type": "any"}
+            else:
+                tool_choice = {"type": "auto"}
+
             response = await client.messages.create(
                 model=model,
                 max_tokens=config.MAX_TOKENS,
                 system=SYSTEM_PROMPT,
                 tools=tools,
-                # On the last turn, force a final answer instead of more searching.
-                tool_choice={"type": "none"} if last_turn else {"type": "auto"},
+                tool_choice=tool_choice,
                 messages=messages,
             )
             usage["input_tokens"] += response.usage.input_tokens
@@ -154,10 +183,13 @@ async def _agent_loop(question: str, emit: Emit, provider: config.Provider) -> d
 
 
 def run_agent(
-    question: str, emit: Emit, provider: config.Provider = "anthropic"
+    question: str,
+    emit: Emit,
+    provider: config.Provider = "anthropic",
+    history: list[dict] | None = None,
 ) -> dict[str, Any]:
     """Synchronous entry point, for the Celery task and the CLI."""
-    return asyncio.run(run_agent_async(question, emit, provider))
+    return asyncio.run(run_agent_async(question, emit, provider, history))
 
 
 if __name__ == "__main__":  # quick CLI test: python -m app.agent [--provider vllm] "your question"

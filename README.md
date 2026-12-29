@@ -7,7 +7,8 @@ Browser ──POST /jobs──▶ FastAPI ──queue──▶ Celery worker ─
    └──WS /ws/jobs/{id}◀────┴── Redis Stream ◀──┘  events: step, tool_call, tool_result, result
 ```
 
-1. `POST /jobs {question, provider}` (`provider`: `anthropic`, the default, or `vllm`) queues an agent run and returns `{ task_id }` (202).
+1. `POST /jobs {question, provider, history}` (`provider`: `anthropic`, the default, or `vllm`;
+   `history`: earlier `{question, answer}` pairs, for follow-ups) queues an agent run and returns `{ task_id }` (202).
 2. The browser opens `ws://…/ws/jobs/{task_id}`.
 3. The worker connects to the knowledge-base **MCP server** (`kb_server/`), gets its
    `search_knowledge_base` tool, and runs a tool-use loop: Claude decides what to search, the
@@ -105,7 +106,7 @@ claude mcp add --transport http knowledge-base http://127.0.0.1:8002/mcp
 | `backend/app/tasks.py` | Celery app and `agent_job` task |
 | `backend/app/events.py` | Writes job events to a Redis Stream |
 | `backend/app/main.py` | `POST /jobs`, `POST /documents` (forwarded to the MCP server), `WS /ws/jobs/{id}` |
-| `frontend/src/main.ts` | Ask form, live activity log, answer + sources, add-document form |
+| `frontend/src/main.ts` | Chat page: transcript (progress bullets, answers, sources), input box, add-document dialog |
 
 ## WebSocket events
 
@@ -120,6 +121,11 @@ claude mcp add --transport http knowledge-base http://127.0.0.1:8002/mcp
 
 ## Notes
 
+- **Qwen must search first:** `agent.py` forces a search on Qwen's first step, because it often
+  answered follow-ups from memory. Even "thanks" triggers a search. Claude decides for itself.
+- **Chat memory:** the browser keeps the conversation and sends it with each question, so
+  reloading the page or **New chat** clears it. Only questions and answers are sent, not old
+  search results, and the oldest are dropped past `HISTORY_MAX_CHARS`.
 - **Which tools Claude gets:** the agent offers Claude only the tools named in `AGENT_TOOLS`
   in `agent.py` (`search_knowledge_base`). `add_document` is for the API and other clients.
 - **Embeddings:** Anthropic's API doesn't create embeddings, so Chroma's built-in local model

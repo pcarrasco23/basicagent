@@ -17,7 +17,12 @@ celery_app.conf.update(
 
 
 @celery_app.task(bind=True)
-def agent_job(self, question: str, provider: config.Provider = "anthropic") -> dict:
+def agent_job(
+    self,
+    question: str,
+    provider: config.Provider = "anthropic",
+    history: list[dict] | None = None,
+) -> dict:
     task_id = self.request.id
 
     def emit(event: dict) -> None:
@@ -25,7 +30,7 @@ def agent_job(self, question: str, provider: config.Provider = "anthropic") -> d
 
     emit({"type": "status", "state": "STARTED"})
     try:
-        result = run_agent(question, emit, provider)
+        result = run_agent(question, emit, provider, history)
     except Exception as exc:
         emit({"type": "error", "message": f"{type(exc).__name__}: {exc}"})
         raise

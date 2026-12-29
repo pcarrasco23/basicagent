@@ -18,6 +18,8 @@ VLLM_MODEL = os.getenv("VLLM_MODEL", "qwen3.5-9b")  # --served-model-name in doc
 Provider = Literal["anthropic", "vllm"]  # who answers; chosen per question
 
 MAX_TOKENS = int(os.getenv("MAX_TOKENS", "2048"))
+# Earlier questions and answers sent along with a new one; the oldest are dropped past this
+HISTORY_MAX_CHARS = int(os.getenv("HISTORY_MAX_CHARS", "24000"))  # roughly 6,000 tokens
 MAX_AGENT_TURNS = int(os.getenv("MAX_AGENT_TURNS", "6"))
 AGENT_TIMEOUT_S = int(os.getenv("AGENT_TIMEOUT_S", "300"))  # a whole agent run, all turns
 

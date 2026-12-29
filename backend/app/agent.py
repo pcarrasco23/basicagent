@@ -1,7 +1,9 @@
-"""A tool-using Claude agent that answers questions from the knowledge base.
+"""A tool-using agent that answers questions from the knowledge base.
+
+The model is Claude or a local one on vLLM, chosen per question (see _connect_model).
 
 The knowledge base lives in a separate MCP server (kb_server/). This module
-connects to it, offers its search tool to Claude, and runs the tool-use loop.
+connects to it, offers its search tool to the model, and runs the tool-use loop.
 """
 import asyncio
 import json
@@ -20,7 +22,10 @@ You may search several times with different queries if the first results are not
 Base your answer on what you find, and cite sources in square brackets, e.g. [handbook.md].
 If the knowledge base does not contain the answer, say so plainly instead of guessing."""
 
-# The MCP server also offers add_document; Claude only gets to search.
+FINAL_TURN_PROMPT = """You have no searches left. Answer the question now from the results above,
+and say what is missing if they don't cover everything."""
+
+# The MCP server also offers add_document; the model only gets to search.
 AGENT_TOOLS = {"search_knowledge_base"}
 
 
@@ -54,32 +59,51 @@ async def _run_tool(kb: Client, name: str, args: dict, sources: dict[str, dict],
 
 
 async def _run_tool_call(kb: Client, block: Any, sources: dict[str, dict], emit: Emit) -> dict:
-    """Run one tool_use block and return its tool_result for Claude."""
+    """Run one tool_use block and return its tool_result for the model."""
     emit({"type": "tool_call", "tool": block.name, "input": block.input})
     try:
         content = await _run_tool(kb, block.name, block.input, sources, emit)
         is_error = False
-    except Exception as exc:  # report tool errors to Claude rather than crashing
+    except Exception as exc:  # report tool errors to the model rather than crashing
         content, is_error = f"Tool error: {exc}", True
     return {"type": "tool_result", "tool_use_id": block.id, "content": content, "is_error": is_error}
 
 
+def _connect_model(provider: config.Provider) -> tuple[anthropic.AsyncAnthropic, str]:
+    """The API client and model name for a provider. vLLM speaks Anthropic's Messages API."""
+    if provider == "vllm":
+        # vLLM needs no key, but the SDK does. Never send it the real one.
+        client = anthropic.AsyncAnthropic(base_url=config.VLLM_BASE_URL, api_key="not-needed")
+        return client, config.VLLM_MODEL
+    return anthropic.AsyncAnthropic(), config.ANTHROPIC_MODEL
+
+
 async def run_agent_async(
-    question: str, emit: Emit, client: anthropic.AsyncAnthropic | None = None
+    question: str, emit: Emit, provider: config.Provider = "anthropic"
 ) -> dict[str, Any]:
     """Run the agent, giving up after AGENT_TIMEOUT_S."""
     try:
         async with asyncio.timeout(config.AGENT_TIMEOUT_S):
-            return await _agent_loop(question, emit, client)
+            return await _agent_loop(question, emit, provider)
     except TimeoutError:
         raise TimeoutError(f"The agent run took longer than {config.AGENT_TIMEOUT_S} s") from None
+    except Exception as exc:
+        # The MCP session's task group wraps errors in ExceptionGroups: dig out the real one.
+        cause = exc
+        while isinstance(cause, ExceptionGroup) and len(cause.exceptions) == 1:
+            cause = cause.exceptions[0]
+        if provider == "vllm" and isinstance(cause, anthropic.APIConnectionError):
+            raise RuntimeError(
+                f"The local model at {config.VLLM_BASE_URL} isn't ready. If you just started it, "
+                "it's still loading: wait until `docker compose ps vllm` says healthy. "
+                "If it isn't running: `docker compose --profile vllm up -d vllm`."
+            ) from cause
+        raise cause
 
 
-async def _agent_loop(
-    question: str, emit: Emit, client: anthropic.AsyncAnthropic | None
-) -> dict[str, Any]:
-    """Run the agent loop until Claude answers without calling a tool."""
-    client = client or anthropic.AsyncAnthropic()
+async def _agent_loop(question: str, emit: Emit, provider: config.Provider) -> dict[str, Any]:
+    """Run the agent loop until the model answers without calling a tool."""
+    client, model = _connect_model(provider)
     messages: list[dict] = [{"role": "user", "content": question}]
     sources: dict[str, dict] = {}
     usage = {"input_tokens": 0, "output_tokens": 0}
@@ -92,7 +116,7 @@ async def _agent_loop(
             emit({"type": "step", "message": "Thinking…" if turn == 0 else "Reviewing results…"})
 
             response = await client.messages.create(
-                model=config.ANTHROPIC_MODEL,
+                model=model,
                 max_tokens=config.MAX_TOKENS,
                 system=SYSTEM_PROMPT,
                 tools=tools,
@@ -111,25 +135,37 @@ async def _agent_loop(
                     "turns": turn + 1,
                     "stop_reason": response.stop_reason,
                     "usage": usage,
-                    "model": config.ANTHROPIC_MODEL,
+                    "model": model,
                 }
 
-            # Claude asked for tools: run them on the MCP server at the same time (one MCP
+            # The model asked for tools: run them on the MCP server at the same time (one MCP
             # session handles concurrent calls) and send the results back, in order.
             messages.append({"role": "assistant", "content": response.content})
             calls = [b for b in response.content if b.type == "tool_use"]
             tool_results = await asyncio.gather(*(_run_tool_call(kb, b, sources, emit) for b in calls))
-            messages.append({"role": "user", "content": list(tool_results)})
+            content = list(tool_results)
+            if turn + 1 == config.MAX_AGENT_TURNS:
+                # tool_choice "none" isn't enough for Qwen: it tries to search anyway, vLLM drops
+                # the call, and the answer comes back empty. So say it in words too.
+                content.append({"type": "text", "text": FINAL_TURN_PROMPT})
+            messages.append({"role": "user", "content": content})
 
     raise RuntimeError("Agent stopped without an answer")  # unreachable in practice
 
 
-def run_agent(question: str, emit: Emit) -> dict[str, Any]:
+def run_agent(
+    question: str, emit: Emit, provider: config.Provider = "anthropic"
+) -> dict[str, Any]:
     """Synchronous entry point, for the Celery task and the CLI."""
-    return asyncio.run(run_agent_async(question, emit))
+    return asyncio.run(run_agent_async(question, emit, provider))
 
 
-if __name__ == "__main__":  # quick CLI test: python -m app.agent "your question"
-    import sys
+if __name__ == "__main__":  # quick CLI test: python -m app.agent [--provider vllm] "your question"
+    import argparse
+    from typing import get_args
 
-    print(json.dumps(run_agent(" ".join(sys.argv[1:]), emit=print), indent=2))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("question")
+    parser.add_argument("--provider", choices=get_args(config.Provider), default="anthropic")
+    args = parser.parse_args()
+    print(json.dumps(run_agent(args.question, print, args.provider), indent=2))

@@ -35,14 +35,54 @@ services:
         - { action: sync+restart, path: ./kb_server/kb_server, target: /app/kb_server }
         - { action: rebuild, path: ./kb_server/uv.lock }
 
+  # Local LLM: Qwen3.5-9B on your NVIDIA GPU. Off by default; start it with:
+  #   docker compose --profile vllm up -d vllm
+  # Serves the OpenAI API (/v1/chat/completions) and the Anthropic API (/v1/messages).
+  vllm:
+    image: vllm/vllm-openai:v0.36.0
+    profiles: [vllm]
+    # The model is a 4-bit build: full-precision 9B needs ~19 GB, more than a 16 GB card has.
+    # Lower --gpu-memory-utilization or --max-model-len if it runs out of GPU memory.
+    command:
+      - cyankiwi/Qwen3.5-9B-AWQ-4bit
+      - --served-model-name=qwen3.5-9b
+      - --max-model-len=32768              # prompt + answer, in tokens
+      - --max-num-seqs=8                   # requests at once; the rest wait in line
+      - --max-cudagraph-capture-size=8
+      - --gpu-memory-utilization=0.85      # leaves room for the Windows desktop
+      - --language-model-only              # skip the vision encoder
+      - --enable-auto-tool-choice          # the agent needs tool calls
+      - --tool-call-parser=qwen3_coder
+      - --reasoning-parser=qwen3
+      - '--default-chat-template-kwargs={"enable_thinking": false}'   # thinking would eat MAX_TOKENS
+    ports:
+      - "127.0.0.1:8003:8000"              # no API key, so this machine only
+    volumes:
+      - hf-cache:/root/.cache/huggingface  # model weights (~9 GB), downloaded once
+      - vllm-cache:/root/.cache/vllm       # compiled kernels, for faster restarts
+      - flashinfer-cache:/root/.cache/flashinfer
+    ipc: host                              # vLLM's processes share memory
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - { driver: nvidia, count: 1, capabilities: [gpu] }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30m                    # the first start downloads the model
+
   worker:
     build: ./backend
-    # Threads suit agent jobs, which mostly wait on Claude. WORKER_CONCURRENCY = jobs at once.
+    # Threads suit agent jobs, which mostly wait on the model. WORKER_CONCURRENCY = jobs at once.
     command: celery -A app.tasks worker --loglevel=info --pool threads --concurrency ${WORKER_CONCURRENCY:-20}
     env_file: ./backend/.env       # ANTHROPIC_API_KEY, model settings
     environment:                   # these override the .env values (which point at localhost)
       REDIS_URL: redis://redis:6379/0
       KB_MCP_URL: http://kb-server:8002/mcp
+      VLLM_BASE_URL: http://vllm:8000   # used when a question picks the local model
     depends_on:
       - redis
       - kb-server
@@ -84,3 +124,6 @@ services:
 volumes:
   chroma-data:
   model-cache:
+  hf-cache:
+  vllm-cache:
+  flashinfer-cache:

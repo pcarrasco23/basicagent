@@ -6,7 +6,7 @@
     <title>Knowledge base agent</title>
     <style>
       body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
-      textarea, input { width: 100%; padding: 0.5rem; box-sizing: border-box; font: inherit; }
+      textarea, input, select { width: 100%; padding: 0.5rem; box-sizing: border-box; font: inherit; }
       button { margin-top: 0.5rem; padding: 0.5rem 1.25rem; font: inherit; }
       section { margin-bottom: 2rem; }
       #activity { color: #555; font-size: 0.9rem; padding-left: 1.25rem; }
@@ -25,6 +25,11 @@
       <form id="ask-form">
         <label for="question">Ask a question</label>
         <textarea id="question" rows="3" required>What part of the body does a stroke affect?</textarea>
+        <label for="provider">Answer with</label>
+        <select id="provider">
+          <option value="anthropic" selected>Claude (Anthropic)</option>
+          <option value="vllm">Qwen (local, vLLM)</option>
+        </select>
         <button id="ask-btn" type="submit">Ask</button>
       </form>
     </section>

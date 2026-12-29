@@ -1,9 +1,10 @@
-import type { AgentResult, DocumentAdded, JobCreated, JobEvent } from "./types";
+import type { AgentResult, DocumentAdded, JobCreated, JobEvent, Provider } from "./types";
 
 const $ = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
 
 const askForm = $<HTMLFormElement>("#ask-form");
 const questionInput = $<HTMLTextAreaElement>("#question");
+const providerSelect = $<HTMLSelectElement>("#provider");
 const askBtn = $<HTMLButtonElement>("#ask-btn");
 const activity = $<HTMLOListElement>("#activity");
 const answerEl = $<HTMLDivElement>("#answer");
@@ -100,7 +101,10 @@ askForm.addEventListener("submit", async (e: SubmitEvent) => {
   metaEl.textContent = "";
 
   try {
-    const { task_id } = await postJson<JobCreated>("/jobs", { question: questionInput.value });
+    const { task_id } = await postJson<JobCreated>("/jobs", {
+      question: questionInput.value,
+      provider: providerSelect.value as Provider,
+    });
     logActivity(`Job ${task_id.slice(0, 8)} created`);
     showResult(await streamJob(task_id));
     logActivity("Done ✓");

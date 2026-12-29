@@ -7,7 +7,7 @@ Browser ──POST /jobs──▶ FastAPI ──queue──▶ Celery worker ─
    └──WS /ws/jobs/{id}◀────┴── Redis Stream ◀──┘  events: step, tool_call, tool_result, result
 ```
 
-1. `POST /jobs {question}` queues an agent run and returns `{ task_id }` (202).
+1. `POST /jobs {question, provider}` (`provider`: `anthropic`, the default, or `vllm`) queues an agent run and returns `{ task_id }` (202).
 2. The browser opens `ws://…/ws/jobs/{task_id}`.
 3. The worker connects to the knowledge-base **MCP server** (`kb_server/`), gets its
    `search_knowledge_base` tool, and runs a tool-use loop: Claude decides what to search, the
@@ -56,6 +56,20 @@ Loading it takes about 10 minutes. The ADAM, Drugs and Herbs collections have no
 deletes the Chroma collection and creates a new one, and a running server still holds the old
 one ("Collection … does not exist").
 
+### Local model with vLLM (optional)
+
+The `vllm` service runs Qwen3.5-9B (4-bit) on an NVIDIA GPU with 16 GB. Pick
+it per question with the **Answer with** dropdown. It's in a Compose profile, so a plain `docker compose up` doesn't start it:
+
+```bash
+docker compose --profile vllm up -d vllm    # first run downloads a ~10 GB image and a ~9 GB model
+docker compose logs -f vllm                 # wait for "Application startup complete"
+docker compose stop vllm                    # frees the GPU
+```
+
+It listens on `localhost:8003` (`http://vllm:8000` from other containers) under the model name
+`qwen3.5-9b`, and speaks both the OpenAI and the Anthropic Messages API.
+
 ### Without Docker for the app
 
 Run only Redis and Chroma in Docker (`docker compose up redis chroma`), then each of these in
@@ -86,7 +100,7 @@ claude mcp add --transport http knowledge-base http://127.0.0.1:8002/mcp
 | `kb_server/kb_server/server.py` | MCP server: `search_knowledge_base` and `add_document` tools (Streamable HTTP) |
 | `kb_server/kb_server/vectorstore.py` | ChromaDB client, chunking, `add_document`, `search` |
 | `kb_server/kb_server/ingest.py` | CLI to load `.md`/`.txt` files and MedQuAD `.xml` files; `--reset` empties the knowledge base first |
-| `backend/app/agent.py` | Claude tool-use loop; gets its tools from the MCP server. Run alone: `uv run python -m app.agent "question"` |
+| `backend/app/agent.py` | Claude tool-use loop; gets its tools from the MCP server. Run alone: `uv run python -m app.agent [--provider vllm] "question"` |
 | `backend/app/kb_client.py` | Opens an MCP session to the knowledge-base server |
 | `backend/app/tasks.py` | Celery app and `agent_job` task |
 | `backend/app/events.py` | Writes job events to a Redis Stream |
@@ -118,4 +132,4 @@ claude mcp add --transport http knowledge-base http://127.0.0.1:8002/mcp
 - **Dependencies:** `backend/` and `kb_server/` are separate uv projects, each with its own
   `pyproject.toml` and `uv.lock`. Add a dependency with `uv add <package>` in the right folder
   and commit both files. `uv run` keeps `.venv` in sync, so there's no need to activate it.
-- **Model / limits:** `ANTHROPIC_MODEL`, `MAX_TOKENS`, `MAX_AGENT_TURNS` in `backend/.env`.
+- **Model / limits:** `ANTHROPIC_MODEL`, `VLLM_MODEL`, `VLLM_BASE_URL`, `MAX_TOKENS`, `MAX_AGENT_TURNS` in `backend/.env`.

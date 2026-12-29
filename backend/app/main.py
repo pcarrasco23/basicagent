@@ -28,6 +28,7 @@ redis_client = aioredis.from_url(
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
+    provider: config.Provider = "anthropic"
 
 
 class JobCreated(BaseModel):
@@ -46,7 +47,7 @@ class DocumentAdded(BaseModel):
 
 @app.post("/jobs", response_model=JobCreated, status_code=202)
 def create_job(req: AskRequest) -> JobCreated:
-    task = agent_job.delay(req.question)
+    task = agent_job.delay(req.question, req.provider)
     return JobCreated(task_id=task.id)
 
 

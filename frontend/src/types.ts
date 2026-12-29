@@ -7,6 +7,9 @@ export type JobEvent =
   | { type: "result"; data: AgentResult }
   | { type: "error"; message: string };
 
+// Who answers the question. Matches Provider in backend/app/config.py.
+export type Provider = "anthropic" | "vllm";
+
 export interface AgentResult {
   answer: string;
   sources: { source: string; snippet: string }[];
